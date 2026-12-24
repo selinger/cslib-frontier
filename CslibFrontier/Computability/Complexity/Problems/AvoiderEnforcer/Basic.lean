@@ -17,7 +17,7 @@ An instance of the avoider-enforcer game (`Cslib.Complexity.AvoiderEnforcerInsta
 cells of the board and the avoider sets as natural numbers, and says whether the avoider moves
 first. `Cslib.Complexity.AvoiderEnforcer` is the set of instances on which the avoider has a winning
 strategy [Gledel and Oijid, Problem 1][GledelOijid2023], stated by the backward induction
-`Cslib.GameTheory.Positional.AvoiderWins` over boards whose cells are the listed cells.
+`Cslib.GameTheory.Positional.AvoiderWins` on the set of the listed cells.
 `Cslib.Complexity.mem_AvoiderEnforcer_iff_exists_isWinning` restates it as the existence of a
 winning strategy in the avoider-enforcer game as a game of perfect information.
 
@@ -28,6 +28,8 @@ every play; on a board without cells the avoider wins unless such a set is given
 ## Main definitions
 
 * `Cslib.Complexity.AvoiderEnforcerInstance`: an instance of the avoider-enforcer game.
+* `Cslib.Complexity.AvoiderEnforcerInstance.board`,
+  `Cslib.Complexity.AvoiderEnforcerInstance.avoiderSets`: its cells and avoider sets as sets.
 * `Cslib.Complexity.encAvoiderEnforcer`: polynomial-time encoding of `AvoiderEnforcerInstance`.
 * `Cslib.Complexity.AvoiderEnforcer`: the instances on which the avoider has a winning strategy.
 
@@ -70,10 +72,12 @@ attribute [fun_prop] encAvoiderEnforcer_cells_polyTime encAvoiderEnforcer_sets_p
 
 namespace AvoiderEnforcerInstance
 
-/-- The avoider sets of an instance, as sets of cells. -/
-@[expose] def avoiderSets (x : AvoiderEnforcerInstance) :
-    Fin x.sets.length → Finset {v // v ∈ x.cells} :=
-  fun j => Finset.univ.filter fun v => v.val ∈ x.sets[j]
+/-- The cells of an instance, as a set. -/
+@[expose] def board (x : AvoiderEnforcerInstance) : Finset ℕ := x.cells.toFinset
+
+/-- The avoider sets of an instance, as sets of cells: entries that are not cells are dropped. -/
+@[expose] def avoiderSets (x : AvoiderEnforcerInstance) : Fin x.sets.length → Finset ℕ :=
+  fun j => x.sets[j].toFinset ∩ x.board
 
 /-- The player who moves first. -/
 @[expose] def first (x : AvoiderEnforcerInstance) : Role :=
@@ -85,17 +89,17 @@ end AvoiderEnforcerInstance
 on which the avoider can force a win from the empty board. -/
 @[expose]
 def AvoiderEnforcer : Set AvoiderEnforcerInstance :=
-  {x | AvoiderWins x.avoiderSets x.first fun _ => none}
+  {x | AvoiderWins x.board x.avoiderSets x.first fun _ => none}
 
 theorem mem_AvoiderEnforcer {x : AvoiderEnforcerInstance} :
-    x ∈ AvoiderEnforcer ↔ AvoiderWins x.avoiderSets x.first fun _ => none :=
+    x ∈ AvoiderEnforcer ↔ AvoiderWins x.board x.avoiderSets x.first fun _ => none :=
   Iff.rfl
 
 /-- **Membership is the existence of a winning strategy** for the avoider, the first player
 (`true`) of `avoiderEnforcerGame` exactly when they move first. -/
 theorem mem_AvoiderEnforcer_iff_exists_isWinning {x : AvoiderEnforcerInstance} :
     x ∈ AvoiderEnforcer ↔
-      ∃ σ : (avoiderEnforcerGame x.avoiderSets x.first).Strategy (x.first == .avoider),
+      ∃ σ : (avoiderEnforcerGame x.board x.avoiderSets x.first).Strategy (x.first == .avoider),
         σ.IsWinning :=
   avoiderWins_iff_exists_isWinning x.first
 
@@ -104,11 +108,9 @@ avoider set. -/
 private example :
     (⟨[], [], true⟩ : AvoiderEnforcerInstance) ∈ AvoiderEnforcer ∧
       (⟨[], [[]], false⟩ : AvoiderEnforcerInstance) ∉ AvoiderEnforcer := by
-  have hnil {x : AvoiderEnforcerInstance} (hx : x.cells = []) (v : {v // v ∈ x.cells}) : False :=
-    by simpa [hx] using v.property
-  refine ⟨mem_AvoiderEnforcer.2 (.done (fun v => (hnil rfl v).elim) fun ⟨j, _⟩ => ?_),
-    fun h => (avoiderWins_iff_of_full (fun v => (hnil rfl v).elim)).1 (mem_AvoiderEnforcer.1 h)
-      ⟨⟨0, by simp⟩, fun v => (hnil rfl v).elim⟩⟩
-  exact absurd j.isLt (by simp)
+  refine ⟨mem_AvoiderEnforcer.2 (.done (by simp [AvoiderEnforcerInstance.board])
+    fun ⟨j, _⟩ => absurd j.isLt (by simp)), fun h => (avoiderWins_iff_of_full
+      (by simp [AvoiderEnforcerInstance.board])).1 (mem_AvoiderEnforcer.1 h)
+      ⟨⟨0, by simp⟩, by simp [AvoiderEnforcerInstance.avoiderSets]⟩⟩
 
 end Cslib.Complexity

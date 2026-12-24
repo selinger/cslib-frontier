@@ -26,8 +26,8 @@ bits in the block do not matter (`Cslib.Complexity.MoveBlocks.alternation_moverB
 `Cslib.Complexity.MoveBlocks.alternation_moverBits_false`). A play of `R` moves reads the first
 `R` blocks (`Cslib.Complexity.MoveBlocks.blocks`).
 
-These blocks are shared by the proofs that Generalized Geography and the avoider-enforcer problem
-are in `PSPACE`.
+These blocks are shared by the proofs that Generalized Geography, and games of perfect information
+with computable rules (`Cslib.Complexity.GameFamily`), are in `PSPACE`.
 
 ## Main definitions
 
