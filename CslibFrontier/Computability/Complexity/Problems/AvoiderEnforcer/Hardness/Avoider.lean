@@ -404,7 +404,7 @@ private theorem good_of_resp (hg : g ≤ 2 * n) (hR : Resp n ms g vals) :
 private theorem good_final (hl : vals.length = 2 * n) (hw : Win n ms vals) :
     Good n ms (pos (2 * n + 1) .fresh vals) := by
   refine .done free_pos_end ?_
-  have := mt (exists_subset_held_iff (ms := ms) hl).1 (not_not.2 ((win_iff hl).1 hw))
+  have := mt (exists_subset_avoiderCells_iff (ms := ms) hl).1 (not_not.2 ((win_iff hl).1 hw))
   exact (forall_sets (P := fun T => ¬ T ⊆ _)).2 fun S hS h => this ⟨S, hS, h⟩
 
 /-- The avoider's answer on the in-cell of the last gadget. -/

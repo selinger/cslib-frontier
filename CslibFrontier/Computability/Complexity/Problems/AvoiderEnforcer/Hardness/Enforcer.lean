@@ -547,7 +547,7 @@ private theorem bad_final (hl : vals.length = 2 * n) (hw : ¬ Win n ms vals) :
     Bad n ms (pos (2 * n + 1) .fresh vals) := by
   intro _
   refine .done free_pos_end ?_
-  obtain ⟨S, hS, h⟩ := (exists_subset_held_iff (ms := ms) hl).2 (mt (win_iff hl).2 hw)
+  obtain ⟨S, hS, h⟩ := (exists_subset_avoiderCells_iff (ms := ms) hl).2 (mt (win_iff hl).2 hw)
   exact (exists_sets (P := fun T => T ⊆ _)).2 ⟨S, hS, h⟩
 
 /-- The last gadget. -/

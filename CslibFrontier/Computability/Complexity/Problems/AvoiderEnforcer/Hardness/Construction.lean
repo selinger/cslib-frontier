@@ -406,7 +406,7 @@ theorem free_pos_end {vals : List Bool} :
 
 /-- **The final-position criterion**: after intended play with the values `vals` of all
 variables, the avoider holds an avoider set exactly when the values do not satisfy the matrix. -/
-theorem exists_subset_held_iff {vals : List Bool} (hl : vals.length = 2 * n) :
+theorem exists_subset_avoiderCells_iff {vals : List Bool} (hl : vals.length = 2 * n) :
     (∃ S ∈ setList n ms,
       S.toFinset ⊆ avoiderCells (cells n).toFinset (pos (2 * n + 1) .fresh vals)) ↔
       ¬ Matrix.Satisfies ms vals := by
