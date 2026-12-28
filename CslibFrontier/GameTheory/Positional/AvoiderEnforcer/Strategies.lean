@@ -61,6 +61,12 @@ private theorem erase_insert_insert {F : Finset C} {x : C} (hu : u ∉ F) (hv : 
   rw [Finset.erase_insert_of_ne (by rintro rfl; exact hu hx),
     Finset.erase_insert_of_ne (by rintro rfl; exact hv hx)]
 
+private theorem erase_pair (huv : u ≠ v) :
+    (insert u (insert v (∅ : Finset C))).erase u = {v} ∧
+      (insert u (insert v (∅ : Finset C))).erase v = {u} := by
+  constructor <;> ext y <;> simp only [Finset.mem_erase, Finset.mem_insert, Finset.mem_singleton]
+    <;> grind
+
 /-- **The avoider may assume a pair played**: if the avoider wins from the position in which they
 hold `u` and the enforcer holds `v`, and holding `v` instead of `u` at the end never makes the
 avoider lose, then the avoider wins with `u` and `v` free. -/
@@ -78,14 +84,7 @@ theorem AvoiderWinsAt.of_pair (huv : u ≠ v) {p : Role} {F M : Finset C} (hu : 
   | @done p F _ hF hl =>
     subst hM hF
     have hl' := hdom M (by simp) hl
-    have e₁ : (insert u (insert v (∅ : Finset C))).erase u = {v} := by
-      ext y
-      simp only [Finset.mem_erase, Finset.mem_insert, Finset.mem_singleton]
-      grind
-    have e₂ : (insert u (insert v (∅ : Finset C))).erase v = {u} := by
-      ext y
-      simp only [Finset.mem_erase, Finset.mem_insert, Finset.mem_singleton]
-      grind
+    obtain ⟨e₁, e₂⟩ := erase_pair huv
     cases p with
     | avoider =>
       refine .avoider v (by simp) ?_
@@ -146,14 +145,7 @@ theorem EnforcerWinsAt.of_pair (huv : u ≠ v) {p : Role} {F M : Finset C} (hu :
   | @done p F _ hF hl =>
     subst hM hF
     have hl' := hdom M (by simp) hl
-    have e₁ : (insert u (insert v (∅ : Finset C))).erase u = {v} := by
-      ext y
-      simp only [Finset.mem_erase, Finset.mem_insert, Finset.mem_singleton]
-      grind
-    have e₂ : (insert u (insert v (∅ : Finset C))).erase v = {u} := by
-      ext y
-      simp only [Finset.mem_erase, Finset.mem_insert, Finset.mem_singleton]
-      grind
+    obtain ⟨e₁, e₂⟩ := erase_pair huv
     cases p with
     | avoider =>
       refine .avoider (by simp) fun x hx => ?_
