@@ -87,22 +87,6 @@ open Turing.MultiTapeTM
 
 /-! ### Moves named by bits -/
 
-/-- The index of the candidate named by the bits of a move: the position of their first `true`
-bit. -/
-def choice (bits : List Bool) : ℕ := bits.idxOf true
-
-/-- The bits naming the candidate of index `i` among `B`. -/
-private def indicator (B i : ℕ) : List Bool :=
-  List.replicate i false ++ true :: List.replicate (B - i - 1) false
-
-private theorem length_indicator {B i : ℕ} (h : i < B) : (indicator B i).length = B := by
-  simp only [indicator, List.length_append, List.length_replicate, List.length_cons]
-  omega
-
-private theorem choice_indicator (B i : ℕ) : choice (indicator B i) = i := by
-  rw [choice, indicator, List.idxOf_append_of_notMem (by simp), List.idxOf_cons_self]
-  simp
-
 variable {α : Type} (F : GameFamily α) (b : α → Bool)
 
 /-- The candidate named by the bits `bits`. -/
@@ -146,9 +130,9 @@ theorem exists_legalBits_iff {x : α} {h : List ℕ} {R : ℕ → Prop} :
     exact ⟨_, List.getElem_mem hi, hl, hR⟩
   · rintro ⟨a, ha, hl, hR⟩
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
-    refine ⟨indicator (F.moves x).length i, length_indicator hi, ?_, ?_⟩
-    · exact legalBits_eq_true_iff.2 ⟨by rwa [choice_indicator], by simpa [choice_indicator]⟩
-    · rwa [move, choice_indicator, List.getD_eq_getElem _ _ hi]
+    refine ⟨choiceBits (F.moves x).length i, length_choiceBits hi, ?_, ?_⟩
+    · exact legalBits_eq_true_iff.2 ⟨by rwa [choice_choiceBits], by simpa [choice_choiceBits]⟩
+    · rwa [move, choice_choiceBits, List.getD_eq_getElem _ _ hi]
 
 /-- **The legal bits of the other player are their moves.** -/
 theorem forall_legalBits_iff {x : α} {h : List ℕ} {R : ℕ → Prop} :
