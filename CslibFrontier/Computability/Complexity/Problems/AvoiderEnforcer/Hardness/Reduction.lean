@@ -7,8 +7,10 @@ Authors: Peter Selinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Problems.AvoiderEnforcer.Hardness.Avoider
-public import CslibFrontier.Computability.Complexity.Problems.AvoiderEnforcer.Hardness.Enforcer
+public import CslibFrontier.Computability.Complexity.Problems.AvoiderEnforcer.Basic
+public import CslibFrontier.Computability.Complexity.Problems.AvoiderEnforcer.Hardness.Construction
+import CslibFrontier.Computability.Complexity.Problems.AvoiderEnforcer.Hardness.Avoider
+import CslibFrontier.Computability.Complexity.Problems.AvoiderEnforcer.Hardness.Enforcer
 import CslibFrontier.GameTheory.Positional.AvoiderEnforcer.Rename
 
 /-! # The reduction from TQBF to avoider-enforcer games
@@ -16,8 +18,10 @@ import CslibFrontier.GameTheory.Positional.AvoiderEnforcer.Rename
 The gadget game of a closed alternating prenex CNF formula, as an `AvoiderEnforcerInstance`: the
 cells are numbered by `Nat.pair tag index`, the avoider sets are lists of these numbers, and the
 enforcer moves first. The avoider wins the instance exactly when the formula is true. This is the
-correctness of the reduction in the proof of [Gledel and Oijid, Theorem 2][GledelOijid2023]; its
-polynomial time and the hardness statement are left to the module that states them.
+correctness of an adaptation of the gadget reduction in the proof of [Gledel and Oijid, Theorem
+2][GledelOijid2023], with the enforcer moving first, existential-first formulas in any CNF, and
+`10n + 2` cells, as described in the construction module. Its polynomial time and the hardness
+statement are left to the module that states them.
 
 ## Main results
 
@@ -63,8 +67,9 @@ moving first. -/
 private theorem mem_cells_of_mem_setList {S : List Cell} (hS : S ∈ setList n ms) {x : Cell}
     (hx : x ∈ S) : x ∈ cells n := by
   rcases mem_setList.1 hS with ⟨i, hi, hS⟩ | rfl | ⟨m, -, rfl⟩
-  · unfold gadgetSets at hS
-    split_ifs at hS <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hS <;>
+  · simp only [gadgetSets, kind] at hS
+    split_ifs at hS <;> simp only [lsets, emb, List.map_cons, List.map_nil, List.mem_cons,
+      List.not_mem_nil, or_false] at hS <;>
       rcases hS with rfl | rfl | rfl | rfl | rfl <;>
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hx <;>
       rcases hx with rfl | rfl | rfl | rfl <;> simp [mem_cells] <;> omega

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.AvoiderEnforcer.Hardness.Construction
 import CslibFrontier.GameTheory.Positional.AvoiderEnforcer.Strategies
+import CslibFrontier.Foundations.Data.Finset.Involution
 import Mathlib.Tactic.ClearExcept
 
 /-! # The enforcer's strategy on a false formula
@@ -36,26 +37,6 @@ variable {n : ℕ} {ms : List (List Bool)}
 
 /-! ### The local game -/
 
-/-- The two kinds of variable gadgets. -/
-private inductive Kind
-  /-- The avoider chooses. -/
-  | ex
-  /-- The enforcer chooses. -/
-  | all
-  deriving DecidableEq
-
-/-- The cells of a gadget, seen locally: the in-cell `s`, the interior cells `a`, `b` and `c`,
-the literal cells `x` and `X`, and the out-cell `t`. -/
-private inductive LCell
-  | s | a | b | c | x | X | t
-  deriving DecidableEq
-
-open LCell in
-/-- The avoider sets of a gadget. -/
-private def lsets : Kind → List (Finset LCell)
-  | .ex => [{s, a, b, x}, {s, a, b, X}, {b, c, t, x}, {b, c, t, X}, {b, t, x, X}]
-  | .all => [{s, a, t, x}, {s, a, t, X}, {t, x, X}]
-
 open LCell in
 /-- The cells of a gadget other than its out-cell. -/
 private def lcells : Kind → Finset LCell
@@ -65,7 +46,7 @@ private def lcells : Kind → Finset LCell
 /-- The avoider holds all cells but at most one of a gadget set that the enforcer has not
 touched. -/
 private def Dead (k : Kind) (B W : Finset LCell) : Bool :=
-  (lsets k).any fun S => decide (Disjoint S W) && decide ((S \ B).card ≤ 1)
+  ((lsets k).map List.toFinset).any fun S => decide (Disjoint S W) && decide ((S \ B).card ≤ 1)
 
 /-- The enforcer wins the local game, moving next, where the avoider holds `B` and the enforcer
 `W`; `pass` says whether the enforcer may pass, i.e. move outside the gadget and its tail, and `f`
@@ -90,19 +71,6 @@ private theorem fwin_fresh (k : Kind) :
 
 /-! ### The gadgets on the board -/
 
-/-- The kind of the gadget at position `i`. -/
-private def kind (i : ℕ) : Kind := if i % 2 = 0 then .ex else .all
-
-/-- The gadget at position `i`, placed on the board. -/
-private def emb (i : ℕ) : LCell → Cell
-  | .s => .s i
-  | .a => .a i
-  | .b => .b i
-  | .c => .c i
-  | .x => .lit i true
-  | .X => .lit i false
-  | .t => .s (i + 1)
-
 /-- The position of the gadget that a cell belongs to. -/
 private def Cell.idx : Cell → ℕ
   | .s i | .a i | .b i | .c i | .lit i _ => i
@@ -110,8 +78,8 @@ private def Cell.idx : Cell → ℕ
 /-- The tail from position `j`. -/
 private def tail (n j : ℕ) : Finset Cell := (cells n).toFinset.filter (j ≤ ·.idx)
 
-private theorem mem_tail {j : ℕ} {x : Cell} : x ∈ tail n j ↔ x ∈ cells n ∧ j ≤ x.idx := by
-  simp [tail]
+private theorem mem_tail {j : ℕ} {x : Cell} : x ∈ tail n j ↔ x ∈ (cells n).toFinset ∧ j ≤ x.idx :=
+  Finset.mem_filter
 
 private theorem tail_mono {i j : ℕ} (h : i ≤ j) : tail n j ⊆ tail n i := fun _ hx =>
   mem_tail.2 ⟨(mem_tail.1 hx).1, h.trans (mem_tail.1 hx).2⟩
@@ -132,7 +100,7 @@ private theorem tail_emb_t {i : ℕ} (hi : i < 2 * n) : emb i .t ∈ tail n (i +
 
 private theorem tail_split {i : ℕ} {x : Cell} (h₁ : x ∈ tail n i) (h₂ : x ∉ tail n (i + 1)) :
     ∃ l ∈ lcells (kind i), emb i l = x := by
-  simp only [mem_tail, not_and, not_le] at h₁ h₂
+  simp only [mem_tail, List.mem_toFinset, not_and, not_le] at h₁ h₂
   have hi : x.idx = i := by have := h₂ h₁.1; omega
   have hx := h₁.1
   unfold kind
@@ -153,18 +121,13 @@ private theorem tail_split {i : ℕ} {x : Cell} (h₁ : x ∈ tail n i) (h₂ : 
     · exact ⟨.x, by split <;> simp [lcells], rfl⟩
 
 /-- Every local set of a gadget is an avoider set on the board. -/
-private theorem sets_of_lsets {i : ℕ} (hi : i < 2 * n) {S : Finset LCell}
-    (hS : S ∈ lsets (kind i)) : ∃ j, sets n ms j = S.image (emb i) := by
-  refine (exists_sets (P := fun T => T = S.image (emb i))).2 ?_
-  suffices ∃ L ∈ gadgetSets i, L.toFinset = S.image (emb i) by
-    obtain ⟨L, hL, h⟩ := this
-    exact ⟨L, mem_setList.2 (.inl ⟨i, hi, hL⟩), h⟩
-  unfold kind at hS
-  unfold gadgetSets
-  split at hS <;> simp only [lsets, List.mem_cons, List.not_mem_nil, or_false] at hS <;>
-    rcases hS with rfl | rfl | rfl | rfl | rfl <;> simp_all [emb, Finset.image_insert]
+private theorem sets_of_lsets {i : ℕ} (hi : i < 2 * n) {L : List LCell}
+    (hL : L ∈ lsets (kind i)) : ∃ j, sets n ms j = L.toFinset.image (emb i) := by
+  refine (exists_sets (P := fun T => T = L.toFinset.image (emb i))).2
+    ⟨L.map (emb i), mem_setList.2 (.inl ⟨i, hi, List.mem_map.2 ⟨L, hL, rfl⟩⟩), ?_⟩
+  rw [List.toFinset_map]
 
-private theorem lsets_sub (k : Kind) : ∀ S ∈ lsets k, S ⊆ insert .t (lcells k) := by
+private theorem lsets_sub (k : Kind) : ∀ L ∈ lsets k, L.toFinset ⊆ insert .t (lcells k) := by
   cases k <;> decide
 
 /-- Swaps the two cells of each gadget pair: an involution without fixed points that preserves
@@ -176,31 +139,11 @@ private def Cell.flip : Cell → Cell
   | .c i => .b i
   | .lit i p => .lit i (!p)
 
-/-- A set closed under an involution without fixed points has an even number of elements. -/
-private theorem even_card_of_involution {σ : Cell → Cell} (hσ : ∀ x, σ (σ x) = x)
-    (hne : ∀ x, σ x ≠ x) : ∀ S : Finset Cell, (∀ x ∈ S, σ x ∈ S) → Even S.card := by
-  intro S
-  induction h : S.card using Nat.strong_induction_on generalizing S with
-  | _ k ih =>
-    intro hS
-    rcases S.eq_empty_or_nonempty with rfl | ⟨x, hx⟩
-    · simp [← h]
-    have hσx : σ x ∈ S.erase x := Finset.mem_erase.2 ⟨hne x, hS x hx⟩
-    have h₁ := Finset.card_erase_of_mem hσx
-    have h₂ := Finset.card_erase_of_mem hx
-    have h₃ := Finset.card_pos.2 ⟨σ x, hσx⟩
-    have := ih _ (by omega) ((S.erase x).erase (σ x)) rfl fun y hy => by
-      simp only [Finset.mem_erase] at hy ⊢
-      exact ⟨fun e => hy.2.1 (by rw [← hσ y, e, hσ]), fun e => hy.1 (by rw [← hσ y, e]),
-        hS y hy.2.2⟩
-    rw [show k = ((S.erase x).erase (σ x)).card + 2 by omega]
-    exact this.add (by decide)
-
 private theorem even_card_tail (j : ℕ) : Even (tail n j).card :=
-  even_card_of_involution (σ := Cell.flip) (fun x => by cases x <;> simp [Cell.flip])
-    (fun x => by cases x <;> simp [Cell.flip]) _ fun x hx => by
-      simp only [mem_tail, mem_cells] at hx ⊢
-      cases x <;> simpa [Cell.flip, Cell.idx] using hx
+  Finset.even_card_of_involution Cell.flip (fun x hx => by
+      simp only [mem_tail, List.mem_toFinset, mem_cells] at hx ⊢
+      cases x <;> simpa [Cell.flip, Cell.idx] using hx)
+    (fun x _ => by cases x <;> simp [Cell.flip]) (fun x _ => by cases x <;> simp [Cell.flip])
 
 /-! ### The local game on the board -/
 
@@ -221,17 +164,18 @@ private theorem locB_nonlocal {i : ℕ} (M : Finset Cell) {y : Cell} (hy : ¬ Is
   simp only [locB, Finset.mem_filter, Finset.mem_insert]
   exact ⟨fun ⟨hl, h⟩ => ⟨hl, h.resolve_left fun e => hy ⟨l, hl, e⟩⟩, fun ⟨hl, h⟩ => ⟨hl, .inr h⟩⟩
 
+/-- Filtering the local cells by being `w` or satisfying `P` inserts `w`. -/
+private theorem filter_emb_or {i : ℕ} {w : LCell} (hw : w ∈ lcells (kind i)) (P : LCell → Prop)
+    [DecidablePred P] :
+    (lcells (kind i)).filter (fun l => emb i l = emb i w ∨ P l) =
+      insert w ((lcells (kind i)).filter P) := by
+  simp only [(emb_injective i).eq_iff, Finset.filter_or, Finset.filter_eq', hw, ite_true,
+    Finset.insert_eq]
+
 private theorem locB_local {i : ℕ} (M : Finset Cell) {l : LCell} (hl : l ∈ lcells (kind i)) :
     locB (insert (emb i l) M) i = insert l (locB M i) := by
-  ext l'
-  simp only [locB, Finset.mem_filter, Finset.mem_insert, (emb_injective i).eq_iff]
-  constructor
-  · rintro ⟨hl', rfl | h⟩
-    · exact .inl rfl
-    · exact .inr ⟨hl', h⟩
-  · rintro (rfl | ⟨hl', h⟩)
-    · exact ⟨hl, .inl rfl⟩
-    · exact ⟨hl', .inr h⟩
+  simp only [locB, Finset.mem_insert]
+  exact filter_emb_or hl _
 
 /-- The enforcer's local cells after a move pair: the enforcer's cell `x` counts if it is local. -/
 private theorem locW_step {i : ℕ} {F M : Finset Cell} (hFM : Disjoint F M) {x y : Cell}
@@ -266,8 +210,16 @@ private def CHyp (n : ℕ) (ms : List (List Bool)) (j : ℕ) : Prop :=
   ∀ F M : Finset Cell, Disjoint F M → Even F.card → tail n j ⊆ F ∪ M → (∃ x ∈ M, x ∈ tail n j) →
     EnforcerWinsAt (sets n ms) .enforcer F M
 
-/-- The enforcer wins, moving next, from any position that the enforcer wins with the avoider to
-move next. -/
+private theorem nonempty_erase {F : Finset Cell} (hev : Even F.card) {x : Cell} (hx : x ∈ F) :
+    (F.erase x).Nonempty := by
+  rw [← Finset.card_pos, Finset.card_erase_of_mem hx]
+  have := Finset.card_pos.2 ⟨x, hx⟩
+  obtain ⟨r, hr⟩ := hev
+  omega
+
+/-- A win for the enforcer, moving next, gives a first move `x` after which every answer `y` of
+the avoider leaves a win for the enforcer, moving next again, with an even number of free
+cells. -/
 private theorem step_of_win {F M : Finset Cell} (hev : Even F.card) (hne : F.Nonempty)
     (h : EnforcerWinsAt (sets n ms) .enforcer F M) :
     ∃ x ∈ F, (F.erase x).Nonempty ∧ ∀ y ∈ F.erase x,
@@ -276,11 +228,7 @@ private theorem step_of_win {F M : Finset Cell} (hev : Even F.card) (hne : F.Non
   cases h with
   | done hF _ => exact absurd hF hne.ne_empty
   | enforcer x hx hA =>
-    have hne' : (F.erase x).Nonempty := by
-      rw [← Finset.card_pos, Finset.card_erase_of_mem hx]
-      have := Finset.card_pos.2 hne
-      obtain ⟨r, hr⟩ := hev
-      omega
+    have hne' := nonempty_erase hev hx
     refine ⟨x, hx, hne', fun y hy => ?_⟩
     cases hA with
     | done hF _ => exact absurd hF hne'.ne_empty
@@ -292,8 +240,10 @@ private theorem win_of_dead {i : ℕ} (hi : i < 2 * n) {F M : Finset Cell} (hev 
     EnforcerWinsAt (sets n ms) .enforcer F M := by
   simp only [Dead, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨S, hS, hdis, hcard⟩ := h
-  obtain ⟨j, hj⟩ := sets_of_lsets (ms := ms) hi hS
-  have hsub := lsets_sub _ S hS
+  obtain ⟨L, hL, hLS⟩ := List.mem_map.1 hS
+  obtain ⟨j, hj⟩ := sets_of_lsets (ms := ms) hi hL
+  have hsub := lsets_sub _ L hL
+  rw [hLS] at hj hsub
   have hB : ∀ l ∈ S, l ∉ S \ locB M i → emb i l ∈ M := fun l hl h =>
     (Finset.mem_filter.1 (not_not.1 fun h' => h (Finset.mem_sdiff.2 ⟨hl, h'⟩))).2
   rcases Nat.le_one_iff_eq_zero_or_eq_one.1 hcard with h₀ | h₁
@@ -336,13 +286,6 @@ private theorem tail_step {i : ℕ} {F : Finset Cell} (htail : tail n (i + 1) �
     (hx : x ∉ tail n (i + 1)) (hy : y ∉ tail n (i + 1)) : tail n (i + 1) ⊆ (F.erase x).erase y :=
   fun _ hz => Finset.mem_erase.2 ⟨fun e => hy (e ▸ hz), Finset.mem_erase.2
     ⟨fun e => hx (e ▸ hz), htail hz⟩⟩
-
-private theorem nonempty_erase {F : Finset Cell} (hev : Even F.card) {x : Cell} (hx : x ∈ F) :
-    (F.erase x).Nonempty := by
-  rw [← Finset.card_pos, Finset.card_erase_of_mem hx]
-  have := Finset.card_pos.2 ⟨x, hx⟩
-  obtain ⟨r, hr⟩ := hev
-  omega
 
 /-- An avoider move into the tail from `i + 1` loses, by C(i + 1). -/
 private theorem into_tail {i : ℕ} (hC : CHyp n ms (i + 1)) {F M : Finset Cell}
@@ -428,17 +371,8 @@ private theorem punish_forced {i : ℕ} (hi : i < 2 * n) (hC : CHyp n ms (i + 1)
   refine .inl ⟨f, false, disjoint_step hFM _ _, even_step hev hwF hy, tail_step htail hwT hyT,
     fun _ x hx => hout x (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hx)), ?_⟩
   rw [locB_local M hl, locW_step hFM hwF hy]
-  convert hwy l (Finset.mem_erase.2 ⟨hlw, (mem_lfree hFM).2 ⟨hl, Finset.mem_of_mem_erase hy⟩⟩)
-    using 2
-  ext l'
-  simp only [Finset.mem_filter, Finset.mem_insert, locW, (emb_injective i).eq_iff]
-  constructor
-  · rintro ⟨hl', rfl | h⟩
-    · exact .inl rfl
-    · exact .inr ⟨hl', h⟩
-  · rintro (rfl | ⟨hl', h⟩)
-    · exact ⟨hwl, .inl rfl⟩
-    · exact ⟨hl', .inr h⟩
+  rw [filter_emb_or hwl]
+  exact hwy l (Finset.mem_erase.2 ⟨hlw, (mem_lfree hFM).2 ⟨hl, Finset.mem_of_mem_erase hy⟩⟩)
 
 /-- One move pair of the punishing strategy. -/
 private theorem punish_step {i : ℕ} (hi : i < 2 * n) (hC : CHyp n ms (i + 1))
@@ -541,24 +475,28 @@ private theorem claimC {j : ℕ} (hj : j ≤ 2 * n) : CHyp n ms j := by
 
 /-- The enforcer wins, moving next, if the number of free cells is even. -/
 private abbrev Bad (n : ℕ) (ms : List (List Bool)) (B : Board Role Cell) : Prop :=
-  Even (free n B).card → EnforcerWinsAt (sets n ms) .enforcer (free n B) (held n B)
+  Even (freeCells (cells n).toFinset B).card →
+    EnforcerWinsAt (sets n ms) .enforcer (freeCells (cells n).toFinset B)
+      (avoiderCells (cells n).toFinset B)
 
 private theorem Bad.congr {B B' : Board Role Cell} (h : ∀ x ∈ cells n, B x = B' x)
     (hB : Bad n ms B) : Bad n ms B' := by
-  rwa [Bad, ← free_congr h, ← held_congr h]
+  rwa [Bad, ← freeCells_congr fun x hx => h x (List.mem_toFinset.1 hx),
+    ← avoiderCells_congr fun x hx => h x (List.mem_toFinset.1 hx)]
 
 /-- The enforcer claims `x`, and wins whatever the avoider answers. -/
-private theorem move {B : Board Role Cell} {x : Cell} (hx : x ∈ free n B)
-    (h : ∀ y ∈ free n B, y ≠ x → Bad n ms ((B.claim x .enforcer).claim y .avoider)) :
+private theorem move {B : Board Role Cell} {x : Cell} (hx : x ∈ freeCells (cells n).toFinset B)
+    (h : ∀ y ∈ freeCells (cells n).toFinset B, y ≠ x →
+      Bad n ms ((B.claim x .enforcer).claim y .avoider)) :
     Bad n ms B := by
   intro hev
   refine .enforcer x hx (.avoider (nonempty_erase hev hx) fun y hy => ?_)
-  have hxc := (mem_free.1 hx).1
+  have hxc := (mem_freeCells.1 hx).1
   have hy' := Finset.mem_of_mem_erase hy
-  have hyc := (mem_free.1 hy').1
+  have hyc := (mem_freeCells.1 hy').1
   have := h y hy' (Finset.ne_of_mem_erase hy)
-  rw [Bad, free_claim hyc, free_claim hxc, held_claim_avoider hyc,
-    held_claim_enforcer (mem_free.1 hx).2] at this
+  rw [Bad, freeCells_claim _ y, freeCells_claim _ x, avoiderCells_claim_avoider hyc,
+    avoiderCells_claim_enforcer (mem_freeCells.1 hx).2] at this
   exact this (even_step hev hx hy)
 
 /-- The avoider holds a cell of the tail from `j`, the enforcer none: the enforcer wins by Claim
@@ -567,12 +505,12 @@ private theorem bad_of_tail {j : ℕ} (hj : j ≤ 2 * n) {B : Board Role Cell}
     (hW : ∀ x ∈ tail n j, B x ≠ some .enforcer) {y : Cell} (hy : y ∈ tail n j)
     (hyB : B y = some .avoider) : Bad n ms B := by
   intro hev
-  refine claimC hj _ _ (disjoint_free_held B) hev (fun x hx => ?_)
-    ⟨y, mem_held.2 ⟨(mem_tail.1 hy).1, hyB⟩, hy⟩
+  refine claimC hj _ _ (disjoint_freeCells_avoiderCells B) hev (fun x hx => ?_)
+    ⟨y, mem_avoiderCells.2 ⟨(mem_tail.1 hy).1, hyB⟩, hy⟩
   have hc := (mem_tail.1 hx).1
   match h : B x with
-  | none => exact Finset.mem_union_left _ (mem_free.2 ⟨hc, h⟩)
-  | some .avoider => exact Finset.mem_union_right _ (mem_held.2 ⟨hc, h⟩)
+  | none => exact Finset.mem_union_left _ (mem_freeCells.2 ⟨hc, h⟩)
+  | some .avoider => exact Finset.mem_union_right _ (mem_avoiderCells.2 ⟨hc, h⟩)
   | some .enforcer => exact absurd h (hW x hx)
 
 /-- Two boards agree on every cell, given the listed facts. -/
@@ -584,24 +522,24 @@ local macro "agree" hs:(ppSpace colGt ident)* : tactic =>
 /-- A statement about the cells of a board, by cases on the cell, given the listed facts. -/
 local macro "cells" hs:(ppSpace colGt ident)* : tactic =>
   `(tactic| (clear * - $hs*; intro y hy; cases y <;>
-    simp_all [mem_free, mem_tail, mem_cells, pos, Board.claim, Function.update_apply,
+    simp_all [mem_freeCells, mem_tail, mem_cells, pos, Board.claim, Function.update_apply,
       Cell.idx] <;> grind))
 
 /-- A free cell `y` lies beyond the frontier gadget, given the listed facts. -/
 local macro "beyond" y:ident hs:(ppSpace colGt ident)* : tactic =>
   `(tactic| (clear * - $hs*; cases $y:ident <;>
-    simp_all [mem_free, mem_tail, mem_cells, pos, Board.claim, Function.update_apply,
+    simp_all [mem_freeCells, mem_tail, mem_cells, pos, Board.claim, Function.update_apply,
       Cell.idx] <;> grind))
 
 /-- A cell is free. -/
-local macro "free" : tactic => `(tactic| (simp_all [mem_free, mem_cells, pos, Board.claim,
+local macro "free" : tactic => `(tactic| (simp_all [mem_freeCells, mem_cells, pos, Board.claim,
   Function.update_apply] <;> grind [pos]))
 
 variable {g : ℕ} {vals : List Bool}
 
-private theorem free_fresh : free n (pos g .fresh vals) = tail n g := by
+private theorem free_fresh : freeCells (cells n).toFinset (pos g .fresh vals) = tail n g := by
   ext x
-  cases x <;> simp [mem_free, mem_tail, pos, Cell.idx]
+  cases x <;> simp [mem_freeCells, mem_tail, pos, Cell.idx]
   grind
 
 /-- The end of intended play: the avoider holds a clause set. -/
@@ -624,7 +562,8 @@ private theorem bad_last (hl : vals.length = 2 * n) (hw : ¬ Win n ms vals) :
 
 /-- After the enforcer's `a g`, an avoider move in the gadget other than the in-cell loses, by the
 local game. -/
-private theorem dev_local (hg : g < 2 * n) {y : Cell} (hy : y ∈ free n (pos g .fresh vals))
+private theorem dev_local (hg : g < 2 * n) {y : Cell}
+    (hy : y ∈ freeCells (cells n).toFinset (pos g .fresh vals))
     (hya : y ≠ .a g) (hys : y ≠ .s g) (hyT : y ∉ tail n (g + 1)) :
     Bad n ms (((pos g .fresh vals).claim (.a g) .enforcer).claim y .avoider) := by
   intro hev
@@ -638,11 +577,11 @@ private theorem dev_local (hg : g < 2 * n) {y : Cell} (hy : y ∈ free n (pos g 
       cases l' <;> simp [emb, pos]
     have ha : emb g l' = Cell.a g ↔ l' = .a := by cases l' <;> simp [emb]
     simp only [B', Board.claim, Function.update_apply, (emb_injective g).eq_iff, hpos, ha]
-  have hc : ∀ l' ∈ lcells (kind g), emb g l' ∈ cells n := fun l' hl' =>
+  have hc : ∀ l' ∈ lcells (kind g), emb g l' ∈ (cells n).toFinset := fun l' hl' =>
     (mem_tail.1 (tail_emb hg hl').1).1
-  have hlB : locB (held n B') g = {l} := by
+  have hlB : locB (avoiderCells (cells n).toFinset B') g = {l} := by
     ext l'
-    simp only [locB, Finset.mem_filter, Finset.mem_singleton, mem_held]
+    simp only [locB, Finset.mem_filter, Finset.mem_singleton, mem_avoiderCells]
     constructor
     · rintro ⟨hl', -, h⟩
       rw [hB l' hl'] at h
@@ -650,9 +589,11 @@ private theorem dev_local (hg : g < 2 * n) {y : Cell} (hy : y ∈ free n (pos g 
     · intro h
       rw [h]
       exact ⟨hl, hc l hl, by simp [hB l hl]⟩
-  have hlW : locW (free n B') (held n B') g = {.a} := by
+  have hlW : locW (freeCells (cells n).toFinset B') (avoiderCells (cells n).toFinset B') g =
+      {.a} := by
     ext l'
-    simp only [locW, Finset.mem_filter, Finset.mem_singleton, mem_held, mem_free, not_and]
+    simp only [locW, Finset.mem_filter, Finset.mem_singleton, mem_avoiderCells, mem_freeCells,
+      not_and]
     constructor
     · rintro ⟨hl', h₁, h₂⟩
       have h₁ := h₁ (hc l' hl')
@@ -664,15 +605,16 @@ private theorem dev_local (hg : g < 2 * n) {y : Cell} (hy : y ∈ free n (pos g 
       have hal : LCell.a ∈ lcells (kind g) := by unfold kind lcells; split <;> simp
       refine ⟨hal, fun _ => ?_, fun _ => ?_⟩ <;> rw [hB _ hal] <;>
         simp [show LCell.a ≠ l from fun e => hla (by rw [← e]; rfl)]
-  have htail : tail n (g + 1) ⊆ free n B' := by
+  have htail : tail n (g + 1) ⊆ freeCells (cells n).toFinset B' := by
     intro x hx
     obtain ⟨hxc, hxi⟩ := mem_tail.1 hx
-    refine mem_free.2 ⟨hxc, ?_⟩
+    refine mem_freeCells.2 ⟨hxc, ?_⟩
     have hxy : x ≠ emb g l := fun e => hyT (e ▸ hx)
     have hxa : x ≠ .a g := by rintro rfl; simp [Cell.idx] at hxi
     simp only [B', Board.claim, Function.update_apply, hxy, hxa, ite_false]
     cases x <;> simp_all [pos, Cell.idx] <;> omega
-  refine punish hg (claimC (by omega)) ⟨6, true, disjoint_free_held _, hev, htail, by simp, ?_⟩
+  refine punish hg (claimC (by omega))
+    ⟨6, true, disjoint_freeCells_avoiderCells _, hev, htail, by simp, ?_⟩
   rw [hlB, hlW]
   exact fwin_fresh _ _ (Finset.mem_erase.2 ⟨fun e => hys (by rw [e]; rfl), hl⟩)
     fun e => hya (by rw [e]; rfl)

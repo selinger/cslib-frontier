@@ -12,7 +12,7 @@ import CslibFrontier.GameTheory.Positional.AvoiderEnforcer.Strategies
 import Mathlib.Tactic.ClearExcept
 
 /-!
-# The Gledel–Oijid construction: the avoider wins a true formula
+# The adapted Gledel–Oijid construction: the avoider wins a true formula
 
 If the formula is true, the avoider wins the game of the construction with the enforcer moving
 first (`Cslib.Complexity.AvoiderEnforcerReduction.avoiderWinsAt_of_win`).
@@ -42,53 +42,63 @@ variable {n : ℕ} {ms : List (List Bool)}
 
 /-- The avoider wins with the enforcer to move. -/
 private abbrev Good (n : ℕ) (ms : List (List Bool)) (B : Board Role Cell) : Prop :=
-  AvoiderWinsAt (sets n ms) .enforcer (free n B) (held n B)
+  AvoiderWinsAt (sets n ms) .enforcer (freeCells (cells n).toFinset B)
+    (avoiderCells (cells n).toFinset B)
 
 private theorem Good.congr {B B' : Board Role Cell} (h : ∀ x ∈ cells n, B x = B' x)
     (hB : Good n ms B) : Good n ms B' := by
-  rwa [Good, ← free_congr h, ← held_congr h]
+  rwa [Good, ← freeCells_congr fun x hx => h x (List.mem_toFinset.1 hx),
+    ← avoiderCells_congr fun x hx => h x (List.mem_toFinset.1 hx)]
 
 /-- The avoider answers the enforcer's move `x` by `y`. -/
-private theorem reply {B : Board Role Cell} {x y : Cell} (hx : x ∈ free n B) (hy : y ∈ free n B)
-    (hxy : y ≠ x) (h : Good n ms ((B.claim x .enforcer).claim y .avoider)) :
-    AvoiderWinsAt (sets n ms) .avoider ((free n B).erase x) (held n B) := by
-  have hxc := (mem_free.1 hx).1
-  have hyc := (mem_free.1 hy).1
-  rw [Good, free_claim hyc, free_claim hxc, held_claim_avoider hyc,
-    held_claim_enforcer (mem_free.1 hx).2] at h
+private theorem reply {B : Board Role Cell} {x y : Cell} (hx : x ∈ freeCells (cells n).toFinset B)
+    (hy : y ∈ freeCells (cells n).toFinset B) (hxy : y ≠ x)
+    (h : Good n ms ((B.claim x .enforcer).claim y .avoider)) :
+    AvoiderWinsAt (sets n ms) .avoider ((freeCells (cells n).toFinset B).erase x)
+      (avoiderCells (cells n).toFinset B) := by
+  have hxc := (mem_freeCells.1 hx).1
+  have hyc := (mem_freeCells.1 hy).1
+  rw [Good, freeCells_claim _ y, freeCells_claim _ x, avoiderCells_claim_avoider hyc,
+    avoiderCells_claim_enforcer (mem_freeCells.1 hx).2] at h
   exact .avoider y (Finset.mem_erase.2 ⟨hxy, hy⟩) h
 
 /-- The enforcer's move `x` is no better than a move `z` that switch-dominates it. -/
-private theorem dominated {B : Board Role Cell} {x z : Cell} (hx : x ∈ free n B)
-    (hz : z ∈ free n B) (hzx : ∀ S ∈ setList n ms, z ∈ S → x ∈ S)
-    (h : AvoiderWinsAt (sets n ms) .avoider ((free n B).erase z) (held n B)) :
-    AvoiderWinsAt (sets n ms) .avoider ((free n B).erase x) (held n B) :=
+private theorem dominated {B : Board Role Cell} {x z : Cell}
+    (hx : x ∈ freeCells (cells n).toFinset B) (hz : z ∈ freeCells (cells n).toFinset B)
+    (hzx : ∀ S ∈ setList n ms, z ∈ S → x ∈ S)
+    (h : AvoiderWinsAt (sets n ms) .avoider ((freeCells (cells n).toFinset B).erase z)
+      (avoiderCells (cells n).toFinset B)) :
+    AvoiderWinsAt (sets n ms) .avoider ((freeCells (cells n).toFinset B).erase x)
+      (avoiderCells (cells n).toFinset B) :=
   .of_dominated ((forall_sets (P := fun T => z ∈ T → x ∈ T)).2 fun S hS h => List.mem_toFinset.2
-    (hzx S hS (List.mem_toFinset.1 h))) hz hx (Finset.disjoint_left.1 (disjoint_free_held B) hx) h
+    (hzx S hS (List.mem_toFinset.1 h))) hz hx
+    (Finset.disjoint_left.1 (disjoint_freeCells_avoiderCells B) hx) h
 
 /-- **The avoider may assume a pair played**, holding `u` while the enforcer holds `v`, if every
 avoider set through `v` contains `u` or a cell that the enforcer holds. -/
-private theorem pair {B : Board Role Cell} {u v : Cell} (hu : u ∈ free n B) (hv : v ∈ free n B)
-    (huv : u ≠ v)
+private theorem pair {B : Board Role Cell} {u v : Cell} (hu : u ∈ freeCells (cells n).toFinset B)
+    (hv : v ∈ freeCells (cells n).toFinset B) (huv : u ≠ v)
     (hcrit : ∀ S ∈ setList n ms, v ∈ S → u ∈ S ∨ ∃ y ∈ S, B y = some .enforcer)
     (h : Good n ms ((B.claim u .avoider).claim v .enforcer)) : Good n ms B := by
-  have huc := (mem_free.1 hu).1
-  have hvc := (mem_free.1 hv).1
+  have huc := (mem_freeCells.1 hu).1
+  have hvc := (mem_freeCells.1 hv).1
   have hvu : (B.claim u .avoider) v = none := by
-    simp [Board.claim, huv.symm, (mem_free.1 hv).2]
-  rw [Good, free_claim hvc, free_claim huc, held_claim_enforcer hvu, held_claim_avoider huc] at h
-  have hF : free n B = insert u (insert v (((free n B).erase u).erase v)) := by
+    simp [Board.claim, huv.symm, (mem_freeCells.1 hv).2]
+  rw [Good, freeCells_claim _ v, freeCells_claim _ u, avoiderCells_claim_enforcer hvu,
+    avoiderCells_claim_avoider huc] at h
+  have hF : freeCells (cells n).toFinset B =
+      insert u (insert v (((freeCells (cells n).toFinset B).erase u).erase v)) := by
     rw [Finset.insert_erase (Finset.mem_erase.2 ⟨huv.symm, hv⟩), Finset.insert_erase hu]
   rw [Good, hF]
   refine .of_pair huv (by simp) (by simp) (fun N hN hl =>
     (forall_sets (P := fun T => ¬ T ⊆ insert v N)).2 fun S hS hsub => ?_) h
   have hNB : ∀ y ∈ N, B y ≠ some .enforcer ∧ y ≠ u ∧ y ≠ v := fun y hy => by
     rcases Finset.mem_union.1 (hN hy) with hm | hm
-    · refine ⟨by simp [(mem_held.1 hm).2], fun e => ?_, fun e => ?_⟩ <;> subst e
-      · exact Finset.disjoint_left.1 (disjoint_free_held B) hu hm
-      · exact Finset.disjoint_left.1 (disjoint_free_held B) hv hm
+    · refine ⟨by simp [(mem_avoiderCells.1 hm).2], fun e => ?_, fun e => ?_⟩ <;> subst e
+      · exact Finset.disjoint_left.1 (disjoint_freeCells_avoiderCells B) hu hm
+      · exact Finset.disjoint_left.1 (disjoint_freeCells_avoiderCells B) hv hm
     · simp only [Finset.mem_erase] at hm
-      exact ⟨by simp [(mem_free.1 hm.2.2).2], hm.2.1, hm.1⟩
+      exact ⟨by simp [(mem_freeCells.1 hm.2.2).2], hm.2.1, hm.1⟩
   by_cases hvS : v ∈ S
   · rcases hcrit S hS hvS with huS | ⟨y, hyS, hy⟩
     · rcases Finset.mem_insert.1 (hsub (List.mem_toFinset.2 huS)) with e | e
@@ -96,7 +106,7 @@ private theorem pair {B : Board Role Cell} {u v : Cell} (hu : u ∈ free n B) (h
       · exact (hNB u e).2.1 rfl
     · rcases Finset.mem_insert.1 (hsub (List.mem_toFinset.2 hyS)) with e | e
       · subst e
-        simp [(mem_free.1 hv).2] at hy
+        simp [(mem_freeCells.1 hv).2] at hy
       · exact (hNB y e).1 hy
   · refine (forall_sets (P := fun T => ¬ T ⊆ insert u N)).1 hl S hS fun y hy =>
       Finset.mem_insert_of_mem ?_
@@ -106,19 +116,22 @@ private theorem pair {B : Board Role Cell} {u v : Cell} (hu : u ∈ free n B) (h
 
 /-- **Switching**: holding `c` instead of `ℓ` is no worse for the avoider, if every avoider set
 through `c` contains another cell that the enforcer holds. -/
-private theorem swap {B : Board Role Cell} {ℓ c : Cell} (hℓ : ℓ ∈ held n B)
+private theorem swap {B : Board Role Cell} {ℓ c : Cell} (hℓ : ℓ ∈ avoiderCells (cells n).toFinset B)
     (hc : B c = some .enforcer) (hcc : c ∈ cells n)
     (hcrit : ∀ S ∈ setList n ms, c ∈ S → ∃ y ∈ S, y ≠ c ∧ (y = ℓ ∨ B y = some .enforcer))
     (h : Good n ms B) : Good n ms ((B.claim ℓ .enforcer).claim c .avoider) := by
-  have hℓc : ℓ ≠ c := fun e => by simp_all [mem_held]
-  have hF : free n ((B.claim ℓ .enforcer).claim c .avoider) = free n B := by
-    rw [free_claim hcc, free_claim (mem_held.1 hℓ).1, Finset.erase_eq_of_notMem,
-      Finset.erase_eq_of_notMem] <;> simp_all [mem_free, mem_held]
-  have hM : held n ((B.claim ℓ .enforcer).claim c .avoider) = (held n B).erase ℓ ∪ {c} := by
+  have hℓc : ℓ ≠ c := fun e => by simp_all [mem_avoiderCells]
+  have hF : freeCells (cells n).toFinset ((B.claim ℓ .enforcer).claim c .avoider) =
+      freeCells (cells n).toFinset B := by
+    rw [freeCells_claim _ c, freeCells_claim _ ℓ, Finset.erase_eq_of_notMem,
+      Finset.erase_eq_of_notMem] <;> simp_all [mem_freeCells, mem_avoiderCells]
+  have hM : avoiderCells (cells n).toFinset ((B.claim ℓ .enforcer).claim c .avoider) =
+      (avoiderCells (cells n).toFinset B).erase ℓ ∪ {c} := by
     ext y
     by_cases hy : y = c <;> by_cases hy' : y = ℓ <;>
-      simp_all [mem_held, Board.claim]
-  have hM' : held n B = (held n B).erase ℓ ∪ {ℓ} := by
+      simp_all [mem_avoiderCells, Board.claim]
+  have hM' : avoiderCells (cells n).toFinset B =
+      (avoiderCells (cells n).toFinset B).erase ℓ ∪ {ℓ} := by
     rw [Finset.union_singleton, Finset.insert_erase hℓ]
   rw [Good, hF, hM]
   rw [Good, hM'] at h
@@ -130,10 +143,10 @@ private theorem swap {B : Board Role Cell} {ℓ c : Cell} (hℓ : ℓ ∈ held n
     rcases Finset.mem_union.1 (hN hyN) with hm | hm
     · rcases hy with rfl | hy
       · simp at hm
-      · simp [mem_held.1 (Finset.mem_of_mem_erase hm)] at hy
+      · simp [mem_avoiderCells.1 (Finset.mem_of_mem_erase hm)] at hy
     · rcases hy with rfl | hy
-      · exact Finset.disjoint_left.1 (disjoint_free_held B) hm hℓ
-      · simp [(mem_free.1 hm).2] at hy
+      · exact Finset.disjoint_left.1 (disjoint_freeCells_avoiderCells B) hm hℓ
+      · simp [(mem_freeCells.1 hm).2] at hy
   · refine (forall_sets (P := fun T => ¬ T ⊆ N ∪ {ℓ})).1 hl S hS fun y hy => ?_
     have := hsub hy
     simp only [Finset.mem_union, Finset.mem_singleton] at this ⊢
@@ -146,36 +159,36 @@ private theorem swap {B : Board Role Cell} {ℓ c : Cell} (hℓ : ℓ ∈ held n
 /-- The enforcer's moves on the cells `s i` and `b i` are no better than moves on cells that
 switch-dominate them. -/
 private theorem good_pos {g : ℕ} {st : St} {vals : List Bool}
-    (hne : (free n (pos g st vals)).Nonempty)
-    (h : ∀ x ∈ free n (pos g st vals), (∀ i, x ≠ .s i) → (∀ i, x ≠ .b i) →
-      AvoiderWinsAt (sets n ms) .avoider ((free n (pos g st vals)).erase x)
-        (held n (pos g st vals))) :
+    (hne : (freeCells (cells n).toFinset (pos g st vals)).Nonempty)
+    (h : ∀ x ∈ freeCells (cells n).toFinset (pos g st vals), (∀ i, x ≠ .s i) → (∀ i, x ≠ .b i) →
+      AvoiderWinsAt (sets n ms) .avoider ((freeCells (cells n).toFinset (pos g st vals)).erase x)
+        (avoiderCells (cells n).toFinset (pos g st vals))) :
     Good n ms (pos g st vals) := by
   refine .enforcer hne fun x hx => ?_
-  have hx' := mem_free.1 hx
+  have hx' := mem_freeCells.1 hx
   match x with
   | .s i =>
-    have hz : Cell.a i ∈ free n (pos g st vals) := by
+    have hz : Cell.a i ∈ freeCells (cells n).toFinset (pos g st vals) := by
       have := hx'.2
       simp only [pos, ite_eq_right_iff, reduceCtorEq, imp_false] at this
-      have hb : i ≤ 2 * n := by simpa using mem_cells.1 hx'.1
-      simp [mem_free, mem_cells, hb, pos, this]
+      have hb : i ≤ 2 * n := by simpa using mem_cells.1 (List.mem_toFinset.1 hx'.1)
+      simp [mem_freeCells, mem_cells, hb, pos, this]
     exact dominated hx hz (fun S hS h => (of_a_mem hS h).1)
       (h _ hz (by simp) (by simp))
   | .b i =>
-    have hb : i < 2 * n ∧ i % 2 = 0 := by simpa using mem_cells.1 hx'.1
+    have hb : i < 2 * n ∧ i % 2 = 0 := by simpa using mem_cells.1 (List.mem_toFinset.1 hx'.1)
     have hgi : g ≤ i := by
       have := hx'.2
       simp only [pos, ite_eq_right_iff, reduceCtorEq, imp_false] at this
       omega
     by_cases hD : ∃ v, st = .D v ∧ i = g
     · obtain ⟨v, rfl, rfl⟩ := hD
-      have hz : Cell.lit i v ∈ free n (pos i (.D v) vals) := by
-        simp [mem_free, mem_cells, hb.1, pos]
+      have hz : Cell.lit i v ∈ freeCells (cells n).toFinset (pos i (.D v) vals) := by
+        simp [mem_freeCells, mem_cells, hb.1, pos]
       refine dominated hx hz (fun S hS h => ?_) (h _ hz (by simp) (by simp))
       simpa [clauseCell, hb.2] using of_lit_mem hS h
-    · have hz : Cell.c i ∈ free n (pos g st vals) := by
-        simp only [mem_free, mem_cells, hb, and_self, pos, true_and]
+    · have hz : Cell.c i ∈ freeCells (cells n).toFinset (pos g st vals) := by
+        simp only [mem_freeCells, List.mem_toFinset, mem_cells, hb, and_self, pos, true_and]
         split_ifs with hc
         · rcases hc with hc | ⟨rfl, h₁, h₂⟩
           · omega
@@ -195,7 +208,7 @@ local macro "agree" hs:(ppSpace colGt ident)* : tactic =>
     ((try split_ifs) <;> (try simp_all) <;> grind)))
 
 /-- A cell is free. -/
-local macro "free" : tactic => `(tactic| (simp_all [mem_free, mem_cells, pos, Board.claim,
+local macro "free" : tactic => `(tactic| (simp_all [mem_freeCells, mem_cells, pos, Board.claim,
   Function.update_apply] <;> grind [pos]))
 
 variable {g : ℕ} {vals : List Bool}
@@ -255,7 +268,8 @@ private theorem enforcer_both (hg : g < 2 * n) (he : g % 2 = 0) (hl : vals.lengt
     (h : Good n ms (pos (g + 1) .fresh (vals ++ [v]))) :
     Good n ms (((pos (g + 1) .fresh (vals ++ [v])).claim (.lit g (!v)) .enforcer).claim
       (.c g) .avoider) := by
-  refine swap (mem_held.2 ⟨mem_cells.2 hg, by simp [pos, hl]⟩) (by simp [pos])
+  refine swap (mem_avoiderCells.2 ⟨List.mem_toFinset.2 (mem_cells.2 hg), by simp [pos, hl]⟩)
+    (by simp [pos])
     (mem_cells.2 ⟨hg, he⟩) (fun S hS hc => ?_) h
   obtain ⟨q, hq⟩ := (of_c_mem hS hc).2.2
   by_cases hqv : q = v
@@ -289,11 +303,12 @@ private theorem inside_lit (hg : g < 2 * n) (he : g % 2 = 0) (hl : vals.length =
   exact .inr ⟨_, hq, by by_cases hqp : q = p <;> simp [Board.claim, Function.update_apply, hqp]⟩
 
 /-- The enforcer's moves, up to switch domination: in the gadget at the frontier, or beyond it. -/
-private theorem classify {st : St} {x : Cell} (hx : x ∈ free n (pos g st vals))
+private theorem classify {st : St} {x : Cell}
+    (hx : x ∈ freeCells (cells n).toFinset (pos g st vals))
     (hs : ∀ i, x ≠ .s i) (hb : ∀ i, x ≠ .b i) :
     x = .a g ∨ x = .c g ∨ (∃ p, x = .lit g p) ∨
       (x ≠ .s (g + 1) ∧ ∀ vals', pos (g + 1) .fresh vals' x = none) := by
-  have hx' := (mem_free.1 hx).2
+  have hx' := (mem_freeCells.1 hx).2
   match x with
   | .s i => exact absurd rfl (hs i)
   | .b i => exact absurd rfl (hb i)
@@ -311,7 +326,7 @@ private theorem classify {st : St} {x : Cell} (hx : x ∈ free n (pos g st vals)
 
 /-- The avoider answers the enforcer's move `x` in a fresh gadget at `g` on the in-cell `s g`. -/
 private abbrev Resp (n : ℕ) (ms : List (List Bool)) (g : ℕ) (vals : List Bool) : Prop :=
-  ∀ x ∈ free n (pos g .fresh vals), (∀ i, x ≠ .s i) → (∀ i, x ≠ .b i) →
+  ∀ x ∈ freeCells (cells n).toFinset (pos g .fresh vals), (∀ i, x ≠ .s i) → (∀ i, x ≠ .b i) →
     Good n ms (((pos g .fresh vals).claim x .enforcer).claim (.s g) .avoider)
 
 /-- An existential gadget after the moves `a`, `s`, `c` and `lit g (!v)`, the enforcer moving
@@ -321,17 +336,18 @@ private theorem good_D (hg : g < 2 * n) (he : g % 2 = 0) (hl : vals.length = g) 
     Good n ms (pos g (.D v) vals) := by
   refine good_pos ⟨.lit g v, by free⟩ fun x hx hs hb => ?_
   rcases classify hx hs hb with rfl | rfl | ⟨p, rfl⟩ | ⟨hxs, hxn⟩
-  · simp [mem_free, pos] at hx
-  · simp [mem_free, pos] at hx
+  · simp [mem_freeCells, pos] at hx
+  · simp [mem_freeCells, pos] at hx
   · obtain rfl : p = v := by
-      have := (mem_free.1 hx).2
+      have := (mem_freeCells.1 hx).2
       cases p <;> cases v <;> simp_all [pos]
     exact reply hx (y := .b g) (by free) (by simp) (Good.congr (by agree he hg hl) hF)
   · have hxn' := hxn (vals ++ [v])
     refine reply hx (y := .s (g + 1)) (by free) (Ne.symm hxs) ?_
     refine pair (u := .b g) (v := .lit g v) (by free) (by free) (by simp)
       (fun S hS hv => .inl (by simpa [clauseCell, he] using of_lit_mem hS hv)) ?_
-    exact Good.congr (by agree he hg hl hxn') (hR x (mem_free.2 ⟨(mem_free.1 hx).1, hxn'⟩) hs hb)
+    exact Good.congr (by agree he hg hl hxn')
+      (hR x (mem_freeCells.2 ⟨(mem_freeCells.1 hx).1, hxn'⟩) hs hb)
 
 /-- An existential gadget after the enforcer's `a` and the avoider's `s`. -/
 private theorem good_A_ex (hg : g < 2 * n) (he : g % 2 = 0) (hl : vals.length = g) (v : Bool)
@@ -340,7 +356,7 @@ private theorem good_A_ex (hg : g < 2 * n) (he : g % 2 = 0) (hl : vals.length = 
     Good n ms (pos g .A vals) := by
   refine good_pos ⟨.c g, by free⟩ fun x hx hs hb => ?_
   rcases classify hx hs hb with rfl | rfl | ⟨p, rfl⟩ | ⟨hxs, hxn⟩
-  · simp [mem_free, pos] at hx
+  · simp [mem_freeCells, pos] at hx
   · exact reply hx (y := .lit g (!v)) (by free) (by simp) (Good.congr (by agree he hg hl) hD)
   · refine reply hx (y := .c g) (by free) (by simp) ?_
     refine pair (u := .b g) (v := .lit g (!p)) (by free) (by free) (by simp)
@@ -356,7 +372,8 @@ private theorem good_A_ex (hg : g < 2 * n) (he : g % 2 = 0) (hl : vals.length = 
       by_cases hqv : q = v
       · exact .inr ⟨_, hq, by simp [Board.claim, Function.update_apply, hqv]⟩
       · exact .inl (by simpa [show q = !v by cases q <;> cases v <;> simp_all] using hq)
-    exact Good.congr (by agree he hg hl hxn') (hR x (mem_free.2 ⟨(mem_free.1 hx).1, hxn'⟩) hs hb)
+    exact Good.congr (by agree he hg hl hxn')
+      (hR x (mem_freeCells.2 ⟨(mem_freeCells.1 hx).1, hxn'⟩) hs hb)
 
 /-- A universal gadget after the enforcer's `a` and the avoider's `s`. -/
 private theorem good_A_all (hg : g < 2 * n) (ho : g % 2 = 1) (hl : vals.length = g)
@@ -365,8 +382,8 @@ private theorem good_A_all (hg : g < 2 * n) (ho : g % 2 = 1) (hl : vals.length =
     Good n ms (pos g .A vals) := by
   refine good_pos ⟨.lit g true, by free⟩ fun x hx hs hb => ?_
   rcases classify hx hs hb with rfl | rfl | ⟨p, rfl⟩ | ⟨hxs, hxn⟩
-  · simp [mem_free, pos] at hx
-  · simp [mem_free, mem_cells] at hx
+  · simp [mem_freeCells, pos] at hx
+  · simp [mem_freeCells, mem_cells] at hx
     omega
   · exact reply hx (y := .lit g (!p)) (by free) (by simp) (Good.congr (by agree hg hl ho) (hF p))
   · have hxn' := hxn (vals ++ [false])
@@ -374,7 +391,8 @@ private theorem good_A_all (hg : g < 2 * n) (ho : g % 2 = 1) (hl : vals.length =
       (by rintro rfl; simp [pos] at hxn'; split_ifs at hxn') ?_
     refine pair (u := .s (g + 1)) (v := .lit g false) (by free) (by free) (by simp)
       (fun S hS hv => .inl (by simpa [clauseCell, ho] using of_lit_mem hS hv)) ?_
-    exact Good.congr (by agree hg hl ho hxn') (hR x (mem_free.2 ⟨(mem_free.1 hx).1, hxn'⟩) hs hb)
+    exact Good.congr (by agree hg hl ho hxn')
+      (hR x (mem_freeCells.2 ⟨(mem_freeCells.1 hx).1, hxn'⟩) hs hb)
 
 /-- The avoider's answer on the in-cell wins a fresh gadget. -/
 private theorem good_of_resp (hg : g ≤ 2 * n) (hR : Resp n ms g vals) :
@@ -395,11 +413,11 @@ private theorem resp_last (hl : vals.length = 2 * n) (hw : Win n ms vals) :
   intro x hx hs hb
   rcases classify hx hs hb with rfl | rfl | ⟨p, rfl⟩ | ⟨hxs, hxn⟩
   · exact Good.congr (by agree hl) (good_final hl hw)
-  · simp [mem_free, mem_cells] at hx
-  · simp [mem_free, mem_cells] at hx
+  · simp [mem_freeCells, mem_cells] at hx
+  · simp [mem_freeCells, mem_cells] at hx
   · have := hxn vals
-    have hc := (mem_free.1 hx).1
-    cases x <;> simp only [mem_cells] at hc <;> simp [pos] at this <;> grind
+    have hc := (mem_freeCells.1 hx).1
+    cases x <;> simp only [List.mem_toFinset, mem_cells] at hc <;> simp [pos] at this <;> grind
 
 /-- The avoider's answer on the in-cell of the gadget at `g < 2 * n`, given intended play from the
 next gadget on. -/
@@ -415,16 +433,17 @@ private theorem resp_step (hg : g < 2 * n) (hl : vals.length = g) (hw : Win n ms
     · exact Good.congr (by agree he hg hl) (good_A_ex hg he hl v hD (hF v hv) (ih v hv))
     · exact inside_c hg he hl v (hF v hv)
     · exact inside_lit hg he hl v p (hF v hv)
-    · exact skip_ex hg he hl v (hxn _) hxs (ih v hv x (mem_free.2 ⟨(mem_free.1 hx).1, hxn _⟩) hs hb)
+    · exact skip_ex hg he hl v (hxn _) hxs
+        (ih v hv x (mem_freeCells.2 ⟨(mem_freeCells.1 hx).1, hxn _⟩) hs hb)
   · have hv v := hw.all (by omega) (by omega) v
     rcases classify hx hs hb with rfl | rfl | ⟨p, rfl⟩ | ⟨hxs, hxn⟩
     · exact Good.congr (by agree hg hl ho)
         (good_A_all hg ho hl (fun p => hF p (hv p)) (ih false (hv false)))
-    · simp [mem_free, mem_cells] at hx
+    · simp [mem_freeCells, mem_cells] at hx
       omega
     · exact inside_all hg ho hl p (hF p (hv p))
     · exact skip_all hg ho hl (hxn _) hxs
-        (ih false (hv false) x (mem_free.2 ⟨(mem_free.1 hx).1, hxn _⟩) hs hb)
+        (ih false (hv false) x (mem_freeCells.2 ⟨(mem_freeCells.1 hx).1, hxn _⟩) hs hb)
 
 /-- **Intended play**: the avoider wins every fresh gadget position whose values make the formula
 game a win for the satisfier. -/

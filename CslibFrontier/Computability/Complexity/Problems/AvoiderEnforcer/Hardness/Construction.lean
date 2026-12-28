@@ -7,17 +7,23 @@ Authors: Peter Selinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Problems.AvoiderEnforcer.Basic
 public import CslibFrontier.Computability.Complexity.Problems.NCL.QBF.Normalize
 public import CslibFrontier.GameTheory.Positional.AvoiderEnforcer.Positions
 
 /-!
-# The Gledel–Oijid construction
+# An adaptation of the Gledel–Oijid construction
 
 From a quantified formula `∃ x₀ ∀ x₁ … ∃ x₂ₙ₋₂ ∀ x₂ₙ₋₁ ψ` with `ψ` in conjunctive normal form,
-Gledel and Oijid [Theorem 2][GledelOijid2023] build an avoider-enforcer game that the avoider wins,
-with the enforcer moving first, exactly when the formula is true. The variable `xᵢ` is at
-*position* `i`; a clause is given by a bit mask (`Cslib.Complexity.NCL.QBF.Source.masks`).
+this module builds an avoider-enforcer game that the avoider wins, with the enforcer moving first,
+exactly when the formula is true. The variable `xᵢ` is at *position* `i`; a clause is given by a
+bit mask (`Cslib.Complexity.NCL.QBF.Source.masks`).
+
+The construction is an adaptation of the gadget reduction in the proof of [Gledel and Oijid,
+Theorem 2][GledelOijid2023]. There, the avoider moves first, the formula has a universal
+quantifier first and its matrix is in 3-CNF, and the board has ten cells and eight avoider sets for
+each of the `n` rounds, `10n` cells in all. Here the enforcer moves first, the formula has an
+existential quantifier first and its matrix may be any CNF, and an end gadget of two more cells
+closes the chain, for `10n + 2` cells.
 
 The board is a chain of gadgets at the positions `0, …, 2n`, one for each variable and an end
 gadget. Each gadget has an *in-cell* `s i` and an *interior cell* `a i`,
@@ -74,19 +80,46 @@ theorem mem_cells {x : Cell} : x ∈ cells n ↔ match x with
 @[expose] def clauseCell (i : ℕ) : Cell := if i % 2 = 0 then .b i else .s (i + 1)
 
 /-- Whether the clause with mask `m` contains the literal `xᵢ` (`p = true`) or `¬xᵢ`
-(`p = false`): the masks list the literals innermost variable first. -/
+(`p = false`), for a variable of the formula, at a position `i < 2n`: the masks list the literals
+innermost variable first. -/
 @[expose] def Occurs (n : ℕ) (m : List Bool) (i : ℕ) (p : Bool) : Bool :=
-  m.getD (2 * (2 * n - 1 - i) + if p then 0 else 1) false
+  decide (i < 2 * n) && m.getD (2 * (2 * n - 1 - i) + if p then 0 else 1) false
 
-/-- The avoider sets of the gadget at position `i < 2n`. -/
-@[expose] def gadgetSets (i : ℕ) : List (List Cell) :=
-  if i % 2 = 0 then
-    [[.s i, .a i, .b i, .lit i true], [.s i, .a i, .b i, .lit i false],
-      [.b i, .c i, .s (i + 1), .lit i true], [.b i, .c i, .s (i + 1), .lit i false],
-      [.b i, .s (i + 1), .lit i true, .lit i false]]
-  else
-    [[.s i, .a i, .s (i + 1), .lit i true], [.s i, .a i, .s (i + 1), .lit i false],
-      [.s (i + 1), .lit i true, .lit i false]]
+/-- The two kinds of variable gadgets. -/
+inductive Kind
+  /-- The gadget of an existential variable. -/
+  | ex
+  /-- The gadget of a universal variable. -/
+  | all
+  deriving DecidableEq
+
+/-- The kind of the gadget at position `i`. -/
+@[expose] def kind (i : ℕ) : Kind := if i % 2 = 0 then .ex else .all
+
+/-- The cells of a gadget, seen locally: the in-cell `s`, the interior cells `a`, `b` and `c`,
+the literal cells `x` and `X`, and the out-cell `t`. -/
+inductive LCell
+  | s | a | b | c | x | X | t
+  deriving DecidableEq
+
+/-- The gadget at position `i`, placed on the board. -/
+@[expose] def emb (i : ℕ) : LCell → Cell
+  | .s => .s i
+  | .a => .a i
+  | .b => .b i
+  | .c => .c i
+  | .x => .lit i true
+  | .X => .lit i false
+  | .t => .s (i + 1)
+
+open LCell in
+/-- The avoider sets of a gadget, seen locally. -/
+@[expose] def lsets : Kind → List (List LCell)
+  | .ex => [[s, a, b, x], [s, a, b, X], [b, c, t, x], [b, c, t, X], [b, t, x, X]]
+  | .all => [[s, a, t, x], [s, a, t, X], [t, x, X]]
+
+/-- The avoider sets of the gadget at position `i < 2n`: its local sets, placed on the board. -/
+@[expose] def gadgetSets (i : ℕ) : List (List Cell) := (lsets (kind i)).map (List.map (emb i))
 
 /-- The avoider set of the clause with mask `m`. -/
 @[expose] def clauseSet (n : ℕ) (m : List Bool) : List Cell :=
@@ -138,8 +171,9 @@ end gadget, a literal cell of `xᵢ`. -/
 theorem of_a_mem {i : ℕ} {S : List Cell} (hS : S ∈ setList n ms) (h : .a i ∈ S) :
     .s i ∈ S ∧ (i < 2 * n → ∃ p, .lit i p ∈ S) := by
   rcases mem_setList.1 hS with ⟨j, hj, hS⟩ | rfl | ⟨m, -, rfl⟩
-  · unfold gadgetSets at hS
-    split_ifs at hS <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hS <;>
+  · simp only [gadgetSets, kind] at hS
+    split_ifs at hS <;> simp only [lsets, emb, List.map_cons, List.map_nil, List.mem_cons,
+      List.not_mem_nil, or_false] at hS <;>
       rcases hS with rfl | rfl | rfl | rfl | rfl <;> grind
   · simp_all
   · obtain ⟨_, _, _, _, h | h⟩ := mem_clauseSet.1 h <;> simp [clauseCell] at h
@@ -150,8 +184,9 @@ literal cell of `xᵢ`. -/
 theorem of_c_mem {i : ℕ} {S : List Cell} (hS : S ∈ setList n ms) (h : .c i ∈ S) :
     .b i ∈ S ∧ .s (i + 1) ∈ S ∧ ∃ p, .lit i p ∈ S := by
   rcases mem_setList.1 hS with ⟨j, hj, hS⟩ | rfl | ⟨m, -, rfl⟩
-  · unfold gadgetSets at hS
-    split_ifs at hS <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hS <;>
+  · simp only [gadgetSets, kind] at hS
+    split_ifs at hS <;> simp only [lsets, emb, List.map_cons, List.map_nil, List.mem_cons,
+      List.not_mem_nil, or_false] at hS <;>
       rcases hS with rfl | rfl | rfl | rfl | rfl <;> simp_all
   · simp_all
   · obtain ⟨_, _, _, _, h | h⟩ := mem_clauseSet.1 h <;> simp [clauseCell] at h
@@ -161,8 +196,9 @@ theorem of_c_mem {i : ℕ} {S : List Cell} (hS : S ∈ setList n ms) (h : .c i �
 theorem of_lit_mem {i : ℕ} {p : Bool} {S : List Cell} (hS : S ∈ setList n ms)
     (h : .lit i p ∈ S) : clauseCell i ∈ S := by
   rcases mem_setList.1 hS with ⟨j, hj, hS⟩ | rfl | ⟨m, -, rfl⟩
-  · unfold gadgetSets at hS
-    split_ifs at hS <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hS <;>
+  · simp only [gadgetSets, kind] at hS
+    split_ifs at hS <;> simp only [lsets, emb, List.map_cons, List.map_nil, List.mem_cons,
+      List.not_mem_nil, or_false] at hS <;>
       rcases hS with rfl | rfl | rfl | rfl | rfl <;> grind [clauseCell]
   · simp_all
   · obtain ⟨i', hi', p', hp', h | h⟩ := mem_clauseSet.1 h
@@ -175,47 +211,39 @@ theorem of_lit_mem {i : ℕ} {p : Bool} {S : List Cell} (hS : S ∈ setList n ms
 
 open NCL.QBF
 
-/-- The quantifier prefix `∃ ∀ ∃ ∀ …` of `n` rounds. -/
-@[expose] def alt : ℕ → List Quantifier
-  | 0 => []
-  | n + 1 => .ex :: .all :: alt n
-
-theorem quantifiers_eq {V : Type*} : ∀ ps : List (V × V), Source.quantifiers ps = alt ps.length
-  | [] => rfl
-  | _ :: ps => by simp [Source.quantifiers, alt, quantifiers_eq ps]
-
-private theorem length_alt : ∀ n, (alt n).length = 2 * n
+private theorem length_alternating : ∀ n, (Source.alternating n).length = 2 * n
   | 0 => rfl
-  | n + 1 => by simp [alt, length_alt n]; omega
+  | n + 1 => by simp [Source.alternating, length_alternating n]; omega
 
-private theorem drop_alt : ∀ (n i : ℕ), i < 2 * n →
-    (alt n).drop i = (if i % 2 = 0 then .ex else .all) :: (alt n).drop (i + 1)
+private theorem drop_alternating : ∀ (n i : ℕ), i < 2 * n →
+    (Source.alternating n).drop i =
+      (if i % 2 = 0 then .ex else .all) :: (Source.alternating n).drop (i + 1)
   | 0, _, h => by omega
-  | _ + 1, 0, _ => by simp [alt]
-  | _ + 1, 1, _ => by simp [alt]
+  | _ + 1, 0, _ => by simp [Source.alternating]
+  | _ + 1, 1, _ => by simp [Source.alternating]
   | n + 1, i + 2, h => by
-    have := drop_alt n i (by omega)
-    simp only [alt, List.drop_succ_cons] at this ⊢
+    have := drop_alternating n i (by omega)
+    simp only [Source.alternating, List.drop_succ_cons] at this ⊢
     rw [this]
     simp [Nat.add_mod_right]
 
 /-- The satisfier still wins the formula game after the values `vals` of the outermost
 variables. -/
 @[expose] def Win (n : ℕ) (ms : List (List Bool)) (vals : List Bool) : Prop :=
-  Chain.Truth (Matrix.Satisfies ms) ((alt n).drop vals.length) vals
+  Chain.Truth (Matrix.Satisfies ms) ((Source.alternating n).drop vals.length) vals
 
 /-- At an existential variable, the satisfier has a winning value. -/
 theorem Win.ex {vals : List Bool} (h : Win n ms vals) (hl : vals.length < 2 * n)
     (he : vals.length % 2 = 0) : ∃ v, Win n ms (vals ++ [v]) := by
   unfold Win at h ⊢
-  rw [drop_alt n _ hl] at h
+  rw [drop_alternating n _ hl] at h
   simpa [he, Chain.Truth] using h
 
 /-- At a universal variable, every value keeps the satisfier winning. -/
 theorem Win.all {vals : List Bool} (h : Win n ms vals) (hl : vals.length < 2 * n)
     (ho : vals.length % 2 = 1) (v : Bool) : Win n ms (vals ++ [v]) := by
   unfold Win at h ⊢
-  rw [drop_alt n _ hl] at h
+  rw [drop_alternating n _ hl] at h
   simp only [show vals.length % 2 ≠ 0 by omega, ite_false, Chain.Truth] at h
   simpa using h v
 
@@ -223,7 +251,7 @@ theorem Win.all {vals : List Bool} (h : Win n ms vals) (hl : vals.length < 2 * n
 theorem Win.not_ex {vals : List Bool} (h : ¬ Win n ms vals) (hl : vals.length < 2 * n)
     (he : vals.length % 2 = 0) (v : Bool) : ¬ Win n ms (vals ++ [v]) := by
   unfold Win at h ⊢
-  rw [drop_alt n _ hl] at h
+  rw [drop_alternating n _ hl] at h
   simp only [he, ite_true, Chain.Truth, not_exists] at h
   simpa using h v
 
@@ -231,7 +259,7 @@ theorem Win.not_ex {vals : List Bool} (h : ¬ Win n ms vals) (hl : vals.length <
 theorem Win.not_all {vals : List Bool} (h : ¬ Win n ms vals) (hl : vals.length < 2 * n)
     (ho : vals.length % 2 = 1) : ∃ v, ¬ Win n ms (vals ++ [v]) := by
   unfold Win at h ⊢
-  rw [drop_alt n _ hl] at h
+  rw [drop_alternating n _ hl] at h
   simp only [show vals.length % 2 ≠ 0 by omega, ite_false, Chain.Truth, not_forall] at h
   simpa using h
 
@@ -239,14 +267,14 @@ theorem Win.not_all {vals : List Bool} (h : ¬ Win n ms vals) (hl : vals.length 
 theorem win_iff {vals : List Bool} (hl : vals.length = 2 * n) :
     Win n ms vals ↔ Matrix.Satisfies ms vals := by
   unfold Win
-  rw [hl, List.drop_of_length_le (by rw [length_alt])]
+  rw [hl, List.drop_of_length_le (by rw [length_alternating])]
   rfl
 
 /-- For a closed formula, membership in `TQBFCNF` is the formula game on the clause masks. -/
 theorem mem_TQBFCNF_iff_win (x : PrenexCNF)
     (hc : (Logic.PL.QBF.rounds x.rounds (Logic.PL.QBF.ofCNF x.matrix)).Closed) :
     x ∈ TQBFCNF ↔ Win x.rounds.length (Source.masks x.rounds x.matrix) [] := by
-  rw [Win, List.length_nil, List.drop_zero, ← quantifiers_eq,
+  rw [Win, List.length_nil, List.drop_zero, ← Source.quantifiers,
     Source.truth_iff_eval x.rounds x.matrix hc (fun _ => false)]
   simp [mem_TQBFCNF, TQBF, hc]
 
@@ -268,23 +296,15 @@ private theorem hits_iff (m L : List Bool) :
         | zero => exact Or.inl ⟨by simpa using h1, by simpa using h2⟩
         | succ k => exact Or.inr ⟨k, by omega, by simpa using h1, by simpa using h2⟩
 
-private theorem length_literalValues (vals : List Bool) :
-    (Chain.literalValues vals).length = 2 * vals.length := by
-  induction vals with
-  | nil => simp [Chain.literalValues]
-  | cons v vs ih =>
-    simp only [Chain.literalValues, List.reverse_cons, List.flatMap_append] at ih ⊢
-    simp [ih]; ring
-
 private theorem getElem_literalValues (vals : List Bool) (j : ℕ) (hj : j < vals.length) (δ : ℕ)
     (hδ : δ < 2) (k : ℕ) (hk : k = 2 * (vals.length - 1 - j) + δ) :
-    (Chain.literalValues vals)[k]'(by rw [length_literalValues]; omega) =
+    (Chain.literalValues vals)[k]'(by rw [Chain.length_literalValues]; omega) =
       if δ = 0 then vals[j] else !vals[j] := by
   subst hk
   induction vals generalizing j with
   | nil => simp at hj
   | cons v vs ih =>
-    have hlen := length_literalValues vs
+    have hlen := Chain.length_literalValues vs
     simp only [Chain.literalValues, List.reverse_cons, List.flatMap_append] at hlen ⊢
     cases j with
     | zero =>
@@ -318,7 +338,7 @@ theorem hits_literalValues_iff (m : List Bool) {vals : List Bool} (hv : vals.len
   rw [hits_iff]
   constructor
   · rintro ⟨k, hk, h1, h2⟩
-    have hk4 : k < 2 * (2 * n) := by rw [length_literalValues, hv] at hk; exact hk
+    have hk4 : k < 2 * (2 * n) := by rw [Chain.length_literalValues, hv] at hk; exact hk
     have hget := getElem_literalValues vals (2 * n - 1 - k / 2) (by omega) (k % 2)
       (Nat.mod_lt _ (by omega)) k (by rw [hv]; omega)
     rw [hget] at h2
@@ -327,14 +347,15 @@ theorem hits_literalValues_iff (m : List Bool) {vals : List Bool} (hv : vals.len
           (if decide (k % 2 = 0) = true then 0 else 1) = k := by
         by_cases h : k % 2 = 0 <;> simp [h] <;> omega
       unfold Occurs
-      rw [hidx]
-      exact h1
+      rw [hidx, h1, Bool.and_true, decide_eq_true_eq]
+      omega
     · rw [val, List.getD_eq_getElem _ _ (by omega)]
       rcases Nat.mod_two_eq_zero_or_one k with h0 | h0 <;> simp_all
   · rintro ⟨i, hi, p, h1, h2⟩
     have hk : 2 * (2 * n - 1 - i) + (if p then 0 else 1) < (Chain.literalValues vals).length := by
-      rw [length_literalValues]; split <;> omega
-    refine ⟨_, hk, h1, ?_⟩
+      rw [Chain.length_literalValues]; split <;> omega
+    simp only [Occurs, Bool.and_eq_true] at h1
+    refine ⟨_, hk, h1.2, ?_⟩
     rw [getElem_literalValues vals i (by omega) (if p then 0 else 1) (by split <;> omega) _
       (by rw [hv])]
     rw [val, List.getD_eq_getElem _ _ (by omega)] at h2
@@ -342,55 +363,10 @@ theorem hits_literalValues_iff (m : List Bool) {vals : List Bool} (hv : vals.len
 
 /-! ### Positions -/
 
-/-- The free cells of a board. -/
-@[expose] def free (n : ℕ) (B : Board Role Cell) : Finset Cell :=
-  (cells n).toFinset.filter (B · = none)
-
-/-- The avoider's cells of a board. -/
-@[expose] def held (n : ℕ) (B : Board Role Cell) : Finset Cell :=
-  (cells n).toFinset.filter (B · = some .avoider)
-
-theorem mem_free {B : Board Role Cell} {x : Cell} : x ∈ free n B ↔ x ∈ cells n ∧ B x = none := by
-  simp [free]
-
-theorem mem_held {B : Board Role Cell} {x : Cell} :
-    x ∈ held n B ↔ x ∈ cells n ∧ B x = some .avoider := by
-  simp [held]
-
-theorem disjoint_free_held (B : Board Role Cell) : Disjoint (free n B) (held n B) :=
-  Finset.disjoint_left.2 fun x h₁ h₂ => by simp_all [mem_free, mem_held]
-
-theorem free_claim {B : Board Role Cell} {x : Cell} (hx : x ∈ cells n) (r : Role) :
-    free n (B.claim x r) = (free n B).erase x := by
-  ext y
-  by_cases hy : y = x <;> simp [mem_free, Board.claim, hy, hx]
-
-theorem held_claim_avoider {B : Board Role Cell} {x : Cell} (hx : x ∈ cells n) :
-    held n (B.claim x .avoider) = insert x (held n B) := by
-  ext y
-  by_cases hy : y = x <;> simp [mem_held, Board.claim, hy, hx]
-
-theorem held_claim_enforcer {B : Board Role Cell} {x : Cell} (hx : B x = none) :
-    held n (B.claim x .enforcer) = held n B := by
-  ext y
-  by_cases hy : y = x <;> simp_all [mem_held, Board.claim]
-
-theorem free_congr {B B' : Board Role Cell} (h : ∀ x ∈ cells n, B x = B' x) :
-    free n B = free n B' := by
-  ext x
-  simp only [mem_free]
-  exact ⟨fun ⟨hx, e⟩ => ⟨hx, (h x hx).symm.trans e⟩, fun ⟨hx, e⟩ => ⟨hx, (h x hx).trans e⟩⟩
-
-theorem held_congr {B B' : Board Role Cell} (h : ∀ x ∈ cells n, B x = B' x) :
-    held n B = held n B' := by
-  ext x
-  simp only [mem_held]
-  exact ⟨fun ⟨hx, e⟩ => ⟨hx, (h x hx).symm.trans e⟩, fun ⟨hx, e⟩ => ⟨hx, (h x hx).trans e⟩⟩
-
 /-- The state of the gadget at the frontier of intended play, with the enforcer to move: untouched
 (`fresh`); after the enforcer's `a` and the avoider's `s` (`A`); in an existential gadget, after
-the enforcer's `a` and `c`, the avoider's `s`, and the avoider claiming the literal cell that makes
-`xᵢ = v` true, `lit i (!v)` (`D v`). -/
+the enforcer's `a` and `c` and the avoider's `s` and `lit i (!v)` (`D v`). The avoider's literal
+cell is the false one, so the avoider has chosen the value `xᵢ = v`. -/
 inductive St
   /-- No cell of the gadget is claimed. -/
   | fresh
@@ -413,28 +389,31 @@ interior cells other than `b` and the true literal cell, and the avoider holds t
     else if i = g ∧ st = .D (!p) then some .avoider else none
 
 /-- At the start, every cell is free. -/
-theorem free_pos_zero : free n (pos 0 .fresh []) = (cells n).toFinset := by
+theorem free_pos_zero : freeCells (cells n).toFinset (pos 0 .fresh []) = (cells n).toFinset := by
   ext x
-  cases x <;> simp [mem_free, pos]
+  cases x <;> simp [mem_freeCells, pos]
 
-theorem held_pos_zero : held n (pos 0 .fresh []) = ∅ := by
+theorem held_pos_zero : avoiderCells (cells n).toFinset (pos 0 .fresh []) = ∅ := by
   ext x
-  cases x <;> simp [mem_held, pos]
+  cases x <;> simp [mem_avoiderCells, pos]
 
 /-- At the end of intended play, no cell is free. -/
-theorem free_pos_end {vals : List Bool} : free n (pos (2 * n + 1) .fresh vals) = ∅ := by
+theorem free_pos_end {vals : List Bool} :
+    freeCells (cells n).toFinset (pos (2 * n + 1) .fresh vals) = ∅ := by
   refine Finset.eq_empty_iff_forall_notMem.2 fun x hx => ?_
-  obtain ⟨hx, hx'⟩ := mem_free.1 hx
-  cases x <;> simp only [mem_cells] at hx <;> simp [pos] at hx' <;> grind
+  obtain ⟨hx, hx'⟩ := mem_freeCells.1 hx
+  cases x <;> simp only [List.mem_toFinset, mem_cells] at hx <;> simp [pos] at hx' <;> grind
 
 /-- **The final-position criterion**: after intended play with the values `vals` of all
 variables, the avoider holds an avoider set exactly when the values do not satisfy the matrix. -/
 theorem exists_subset_held_iff {vals : List Bool} (hl : vals.length = 2 * n) :
-    (∃ S ∈ setList n ms, S.toFinset ⊆ held n (pos (2 * n + 1) .fresh vals)) ↔
+    (∃ S ∈ setList n ms,
+      S.toFinset ⊆ avoiderCells (cells n).toFinset (pos (2 * n + 1) .fresh vals)) ↔
       ¬ Matrix.Satisfies ms vals := by
   have hw : ∀ x, x ∈ cells n → pos (2 * n + 1) .fresh vals x = some .enforcer →
-      ∀ S : List Cell, x ∈ S → ¬ S.toFinset ⊆ held n (pos (2 * n + 1) .fresh vals) :=
-    fun x hx hw S hS h => by simpa [mem_held, hw] using h (List.mem_toFinset.2 hS)
+      ∀ S : List Cell, x ∈ S →
+        ¬ S.toFinset ⊆ avoiderCells (cells n).toFinset (pos (2 * n + 1) .fresh vals) :=
+    fun x hx hw S hS h => by simpa [mem_avoiderCells, hw] using h (List.mem_toFinset.2 hS)
   constructor
   · rintro ⟨S, hS, hsub⟩ hsat
     rcases mem_setList.1 hS with ⟨i, hi, hS⟩ | rfl | ⟨m, hm, rfl⟩
@@ -444,10 +423,12 @@ theorem exists_subset_held_iff {vals : List Bool} (hl : vals.length = 2 * n) :
           pos (2 * n + 1) .fresh vals (.lit i (val vals i)) = some .enforcer :=
         ⟨mem_cells.2 hi, by simp [pos]; omega⟩
       have hl' : ∀ S : List Cell, Cell.lit i true ∈ S → Cell.lit i false ∈ S →
-          ¬ S.toFinset ⊆ held n (pos (2 * n + 1) .fresh vals) := fun S h₁ h₂ =>
+          ¬ S.toFinset ⊆ avoiderCells (cells n).toFinset (pos (2 * n + 1) .fresh vals) :=
+        fun S h₁ h₂ =>
         hw _ hl.1 hl.2 S (by cases val vals i <;> assumption)
-      unfold gadgetSets at hS
-      split_ifs at hS with he <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hS <;>
+      simp only [gadgetSets, kind] at hS
+      split_ifs at hS with he <;> simp only [lsets, emb, List.map_cons, List.map_nil, List.mem_cons,
+        List.not_mem_nil, or_false] at hS <;>
         rcases hS with rfl | rfl | rfl | rfl | rfl
       · exact hw _ ha.1 ha.2 _ (by simp) hsub
       · exact hw _ ha.1 ha.2 _ (by simp) hsub
@@ -469,9 +450,9 @@ theorem exists_subset_held_iff {vals : List Bool} (hl : vals.length = 2 * n) :
     obtain ⟨i, hi, p, ho, rfl | rfl⟩ := mem_clauseSet.1 (List.mem_toFinset.1 hx)
     · have : val vals i ≠ p := fun h =>
         hfalse ((hits_literalValues_iff m hl).2 ⟨i, hi, p, ho, h⟩)
-      simp [mem_held, mem_cells, hi, pos, this]
+      simp [mem_avoiderCells, mem_cells, hi, pos, this]
       omega
-    · simp only [mem_held, clauseCell]
+    · simp only [mem_avoiderCells, clauseCell]
       split_ifs <;> simp [mem_cells, pos] <;> omega
 
 end Cslib.Complexity.AvoiderEnforcerReduction
