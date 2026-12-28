@@ -32,6 +32,7 @@ public section
 namespace Cslib.Complexity.AvoiderEnforcerReduction
 
 open GameTheory.Positional
+open NCL.QBF (Quantifier)
 
 variable {n : ℕ} {ms : List (List Bool)}
 
@@ -39,19 +40,19 @@ variable {n : ℕ} {ms : List (List Bool)}
 
 open LCell in
 /-- The cells of a gadget other than its out-cell. -/
-private def lcells : Kind → Finset LCell
+private def lcells : Quantifier → Finset LCell
   | .ex => {s, a, b, c, x, X}
   | .all => {s, a, x, X}
 
 /-- The avoider holds all cells but at most one of a gadget set that the enforcer has not
 touched. -/
-private def Dead (k : Kind) (B W : Finset LCell) : Bool :=
+private def Dead (k : Quantifier) (B W : Finset LCell) : Bool :=
   ((lsets k).map List.toFinset).any fun S => decide (Disjoint S W) && decide ((S \ B).card ≤ 1)
 
 /-- The enforcer wins the local game, moving next, where the avoider holds `B` and the enforcer
 `W`; `pass` says whether the enforcer may pass, i.e. move outside the gadget and its tail, and `f`
 is fuel. The avoider does not move into the tail. -/
-private def FWin (k : Kind) : ℕ → Finset LCell → Finset LCell → Bool → Bool
+private def FWin (k : Quantifier) : ℕ → Finset LCell → Finset LCell → Bool → Bool
   | 0, B, W, _ => Dead k B W
   | f + 1, B, W, pass =>
     Dead k B W ||
@@ -61,11 +62,12 @@ private def FWin (k : Kind) : ℕ → Finset LCell → Finset LCell → Bool →
       (!pass || decide (∀ y ∈ lcells k \ (B ∪ W), FWin k f (insert y B) W true = true))
 
 /-- Claim C, locally: the avoider holds some cells of a gadget, the enforcer none. -/
-private theorem fwin_C (k : Kind) : ∀ B ⊆ lcells k, B.Nonempty → FWin k 6 B ∅ true = true := by
+private theorem fwin_C (k : Quantifier) :
+    ∀ B ⊆ lcells k, B.Nonempty → FWin k 6 B ∅ true = true := by
   cases k <;> decide
 
 /-- In a fresh gadget, after the enforcer's `a`, the avoider takes a cell other than the in-cell. -/
-private theorem fwin_fresh (k : Kind) :
+private theorem fwin_fresh (k : Quantifier) :
     ∀ y ∈ (lcells k).erase .s, y ≠ .a → FWin k 6 {y} {.a} true = true := by
   cases k <;> decide
 
@@ -127,7 +129,7 @@ private theorem sets_of_lsets {i : ℕ} (hi : i < 2 * n) {L : List LCell}
     ⟨L.map (emb i), mem_setList.2 (.inl ⟨i, hi, List.mem_map.2 ⟨L, hL, rfl⟩⟩), ?_⟩
   rw [List.toFinset_map]
 
-private theorem lsets_sub (k : Kind) : ∀ L ∈ lsets k, L.toFinset ⊆ insert .t (lcells k) := by
+private theorem lsets_sub (k : Quantifier) : ∀ L ∈ lsets k, L.toFinset ⊆ insert .t (lcells k) := by
   cases k <;> decide
 
 /-- Swaps the two cells of each gadget pair: an involution without fixed points that preserves

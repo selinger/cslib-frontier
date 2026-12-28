@@ -85,16 +85,8 @@ innermost variable first. -/
 @[expose] def Occurs (n : ℕ) (m : List Bool) (i : ℕ) (p : Bool) : Bool :=
   decide (i < 2 * n) && m.getD (2 * (2 * n - 1 - i) + if p then 0 else 1) false
 
-/-- The two kinds of variable gadgets. -/
-inductive Kind
-  /-- The gadget of an existential variable. -/
-  | ex
-  /-- The gadget of a universal variable. -/
-  | all
-  deriving DecidableEq
-
-/-- The kind of the gadget at position `i`. -/
-@[expose] def kind (i : ℕ) : Kind := if i % 2 = 0 then .ex else .all
+/-- The kind of the gadget at position `i`: the quantifier of its variable. -/
+@[expose] def kind (i : ℕ) : NCL.QBF.Quantifier := if i % 2 = 0 then .ex else .all
 
 /-- The cells of a gadget, seen locally: the in-cell `s`, the interior cells `a`, `b` and `c`,
 the literal cells `x` and `X`, and the out-cell `t`. -/
@@ -114,7 +106,7 @@ inductive LCell
 
 open LCell in
 /-- The avoider sets of a gadget, seen locally. -/
-@[expose] def lsets : Kind → List (List LCell)
+@[expose] def lsets : NCL.QBF.Quantifier → List (List LCell)
   | .ex => [[s, a, b, x], [s, a, b, X], [b, c, t, x], [b, c, t, X], [b, t, x, X]]
   | .all => [[s, a, t, x], [s, a, t, X], [t, x, X]]
 
